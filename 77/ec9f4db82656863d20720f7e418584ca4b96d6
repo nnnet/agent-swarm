@@ -1,0 +1,16 @@
+scripts/e2e/scenarios/core-agent-access.ts
+  h_e36c3d654edcfe 8,525-675,685
+src/http/core.ts
+  h_e36c3d654edcfe 641-661
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "77ec9f4db82656863d20720f7e418584ca4b96d6",
+  "prompts": {},
+  "humans": {
+    "h_e36c3d654edcfe": {
+      "author": "nnnet <21066097+nnnet@users.noreply.github.com>"
+    }
+  }
+}
