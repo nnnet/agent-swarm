@@ -16,7 +16,7 @@ import { table } from "../stdlib/table";
 import { SwarmConfig } from "../swarm-config";
 import { type SwarmToolErrorInit, swarmToolErrorFields } from "../swarm-tool-error";
 import { bundleForQuickJS, USER_SCRIPT_FILE } from "./quickjs-bundle";
-import { SANDBOX_EPILOGUE, SANDBOX_PRELUDE } from "./quickjs-prelude";
+import { MAX_BINARY_BODY_BYTES, SANDBOX_EPILOGUE, SANDBOX_PRELUDE } from "./quickjs-prelude";
 import { SANDBOX_STRUCTURED_CLONE } from "./quickjs-structured-clone";
 import { SANDBOX_WEB_SHIMS } from "./quickjs-web-shims";
 import type { SourceMapReader } from "./sourcemap";
@@ -66,7 +66,6 @@ const MAX_PENDING_HOST_CALLS = 1024;
 // in flight total at most MAX_PENDING_BINARY_BODY_BYTES. Both are checked
 // before decoding, so a rejected request never reaches fetch. A queued call
 // holds only its JSON arguments, which MAX_PENDING_HOST_CALL_ARG_BYTES bounds.
-const MAX_BINARY_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_BINARY_BODY_BASE64_LENGTH = Math.ceil(MAX_BINARY_BODY_BYTES / 3) * 4;
 const MAX_PENDING_BINARY_BODY_BYTES = 64 * 1024 * 1024;
 // Each host call copies its JSON arguments into host memory as one string and
@@ -192,24 +191,24 @@ const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
  * its decoded size (0 when there is none). The sandbox controls the value, so
  * the type, alphabet and size are checked before the host allocates anything.
  */
-function binaryBodySize(request: unknown): number {
+function binaryBodySize(request: unknown, operation = "fetch"): number {
   if (!request || typeof request !== "object") return 0;
   const encoded = (request as { bodyBase64?: unknown }).bodyBase64;
   if (encoded === undefined) return 0;
-  if (typeof encoded !== "string") throw new TypeError("fetch bodyBase64 must be a string");
+  if (typeof encoded !== "string") throw new TypeError(`${operation} bodyBase64 must be a string`);
   if (encoded.length > MAX_BINARY_BODY_BASE64_LENGTH) {
     throw new RangeError(
-      `fetch binary body exceeds the ${MAX_BINARY_BODY_BYTES}-byte limit of the quickjs executor`,
+      `${operation} binary body exceeds the ${MAX_BINARY_BODY_BYTES}-byte limit of the quickjs executor`,
     );
   }
   if (encoded.length % 4 !== 0 || !BASE64_RE.test(encoded)) {
-    throw new TypeError("fetch bodyBase64 is not valid base64");
+    throw new TypeError(`${operation} bodyBase64 is not valid base64`);
   }
   const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
   const size = (encoded.length / 4) * 3 - padding;
   if (size > MAX_BINARY_BODY_BYTES) {
     throw new RangeError(
-      `fetch binary body exceeds the ${MAX_BINARY_BODY_BYTES}-byte limit of the quickjs executor`,
+      `${operation} binary body exceeds the ${MAX_BINARY_BODY_BYTES}-byte limit of the quickjs executor`,
     );
   }
   return size;
@@ -251,6 +250,13 @@ async function dispatchCall(
   args: unknown[],
   signal: AbortSignal,
 ): Promise<unknown> {
+  if (path === "crypto.sha256") {
+    const encoded = (args[0] as SandboxRequest | undefined)?.bodyBase64;
+    if (typeof encoded !== "string") throw new TypeError("crypto.sha256 needs bodyBase64");
+    // Accepted by binaryBodySize before decoding, under the shared body budget.
+    const bytes = new Uint8Array(Buffer.from(encoded, "base64"));
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+  }
   if (path === "fetch" || path === "stdlib.fetch" || path === "stdlib.fetchJson") {
     const request = args[0] as SandboxRequest;
     const response =
@@ -674,7 +680,12 @@ async function evaluateJob(
       host.call(
         async () => {
           const callArgs = JSON.parse(argsJson) as unknown[];
-          const bodyBytes = FETCH_PATHS.has(path) ? binaryBodySize(callArgs?.[0]) : 0;
+          const bodyBytes =
+            path === "crypto.sha256"
+              ? binaryBodySize(callArgs?.[0], path)
+              : FETCH_PATHS.has(path)
+                ? binaryBodySize(callArgs?.[0])
+                : 0;
           return host.withBody(bodyBytes, () =>
             dispatchCall(hostCtx, namespaces, sqlApiSlugs, path, callArgs, host.signal),
           );

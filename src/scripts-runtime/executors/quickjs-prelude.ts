@@ -1,6 +1,9 @@
 import { DURABLE_OBJECT_RESERVED_METHODS } from "../durable-object-base";
 import { SWARM_TOOL_ERROR_JS } from "../swarm-tool-error";
 
+/** Shared decoded-byte limit for one binary host call. */
+export const MAX_BINARY_BODY_BYTES = 16 * 1024 * 1024;
+
 /**
  * JavaScript that the quickjs runner evaluates inside the sandbox before the
  * user bundle. It rebuilds the script `ctx` (swarm, api, mcp, db, stdlib, logger)
@@ -112,7 +115,24 @@ const randomUUID = () => {
   const hex = bytes.map((b) => (b + 256).toString(16).slice(1)).join("");
   return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
 };
-const crypto = Object.freeze({ getRandomValues, randomUUID });
+const digest = async (algorithm, data) => {
+  const name = typeof algorithm === "string" ? algorithm : algorithm?.name;
+  if (typeof name !== "string" || name.toUpperCase() !== "SHA-256") {
+    throw new TypeError("quickjs crypto.subtle.digest supports SHA-256 only");
+  }
+  if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) {
+    throw new TypeError("crypto.subtle.digest requires a BufferSource");
+  }
+  const bytes = data instanceof ArrayBuffer
+    ? new Uint8Array(data)
+    : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  if (bytes.byteLength > ${MAX_BINARY_BODY_BYTES}) {
+    throw new RangeError("crypto.subtle.digest input exceeds the quickjs byte limit");
+  }
+  const result = await hostCall("crypto.sha256", [{ bodyBase64: toBase64(bytes) }]);
+  return new Uint8Array(result).buffer;
+};
+const crypto = Object.freeze({ getRandomValues, randomUUID, subtle: Object.freeze({ digest }) });
 
 // ── Redacted ──
 const redactedEntries = new WeakMap();

@@ -32,8 +32,8 @@ const FIXTURES: Array<{ rule: QuickJSCompatRule; flagged: string; clean: string 
   },
   {
     rule: "cryptoSubtle",
-    flagged: wrap("return crypto.subtle.digest('SHA-256', new Uint8Array());"),
-    clean: wrap("return crypto.randomUUID();"),
+    flagged: wrap("return crypto.subtle.sign('RSA-PSS', key, new Uint8Array());"),
+    clean: wrap("return crypto.subtle.digest('SHA-256', new Uint8Array());"),
   },
   {
     rule: "responseBody",
@@ -69,6 +69,13 @@ describe("checkQuickJSCompat", () => {
       expect(checkQuickJSCompat(clean)).toEqual({ compatible: true, findings: [] });
     });
   }
+
+  test("cryptoSubtle flags a literal unsupported digest algorithm", () => {
+    const report = checkQuickJSCompat(
+      wrap("return crypto.subtle.digest('SHA-512', new Uint8Array());"),
+    );
+    expect(report.findings.map((finding) => finding.rule)).toContain("cryptoSubtle");
+  });
 
   test("workspaceRw: flags the fsMode, not the source", () => {
     const source = wrap("return 'workspace-rw';");

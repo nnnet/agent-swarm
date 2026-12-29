@@ -406,7 +406,23 @@ export function checkQuickJSCompat(
         );
       }
       if (member === "subtle" && owner === "crypto") {
-        add("cryptoSubtle", "crypto.subtle is not available under quickjs", node);
+        const parent = node.parent;
+        if (
+          !ts.isPropertyAccessExpression(parent) ||
+          parent.expression !== node ||
+          parent.name.text !== "digest"
+        ) {
+          add("cryptoSubtle", "quickjs crypto.subtle supports SHA-256 digest only", node);
+        } else if (ts.isCallExpression(parent.parent) && parent.parent.expression === parent) {
+          const algorithm = parent.parent.arguments[0];
+          if (
+            algorithm &&
+            ts.isStringLiteral(algorithm) &&
+            algorithm.text.toUpperCase() !== "SHA-256"
+          ) {
+            add("cryptoSubtle", "quickjs crypto.subtle supports SHA-256 digest only", node);
+          }
+        }
       }
       if (
         FS_STDLIB.has(member) &&

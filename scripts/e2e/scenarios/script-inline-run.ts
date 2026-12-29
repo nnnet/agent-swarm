@@ -26,6 +26,54 @@ export const scriptInlineRun: Scenario = {
   order: 400,
   async run(ctx) {
     const agentId = await registerAgent(ctx, "inline");
+    // QuickJS returns WebCrypto's ArrayBuffer for the selected bytes, not the
+    // whole backing buffer, while keeping the rest of SubtleCrypto unavailable.
+    const digest = await runScript(ctx, agentId, {
+      executor: "quickjs",
+      intent: `e2e quickjs SHA-256 ${ctx.nonce}`,
+      source: `export default async function () {
+  const hash = async (algorithm, bytes) => {
+    const value = await crypto.subtle.digest(algorithm, bytes);
+    if (!(value instanceof ArrayBuffer)) throw new Error("expected ArrayBuffer");
+    return Array.from(new Uint8Array(value), n => n.toString(16).padStart(2, "0")).join("");
+  };
+  const error = async (algorithm, data) => {
+    try { await crypto.subtle.digest(algorithm, data); return "accepted"; }
+    catch (e) { return e.name; }
+  };
+  const full = new TextEncoder().encode("_abc_");
+  return {
+    empty: await hash("SHA-256", new Uint8Array().buffer),
+    typed: await hash({ name: "sha-256" }, full.subarray(1, 4)),
+    view: await hash("SHA-256", new DataView(full.buffer, 1, 3)),
+    unsupported: await error("SHA-512", new Uint8Array()),
+    invalid: await error("SHA-256", "abc"),
+    oversized: await error("SHA-256", new Uint8Array(16 * 1024 * 1024 + 1)),
+    sign: typeof crypto.subtle.sign,
+    importKey: typeof crypto.subtle.importKey,
+    malformedBridge: JSON.parse(await (globalThis as any).__host_call("crypto.sha256",
+      JSON.stringify([{ bodyBase64: "!!!!" }]))).error?.name,
+  };
+}`,
+    });
+    expectRunOk(digest, "QuickJS SHA-256");
+    const digests = asRecord(digest.result);
+    const abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    expect(
+      digests.empty === "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" &&
+        digests.typed === abc &&
+        digests.view === abc,
+      "QuickJS SHA-256 returned the wrong digest",
+    );
+    expect(
+      digests.unsupported === "TypeError" &&
+        digests.invalid === "TypeError" &&
+        digests.oversized === "RangeError" &&
+        digests.sign === "undefined" &&
+        digests.importKey === "undefined" &&
+        digests.malformedBridge === "TypeError",
+      "QuickJS exposed unsupported crypto operations or accepted invalid input",
+    );
     const memoryContent = `Memory alias regression ${ctx.nonce}`;
     const memoryId = await withMcp(ctx, agentId, async (connection) => {
       const stored = structured(

@@ -653,7 +653,8 @@ access except the host calls below. These are the differences from `native`:
   `ctx.logger`, `console`, `fetch`, `Headers`, `Response`, `setTimeout`,
   `clearTimeout`, `setInterval`, `clearInterval`, `URL`, `URLSearchParams`,
   `TextEncoder`, `TextDecoder` (UTF-8 only), `atob`, `btoa`, `crypto.randomUUID`,
-  `crypto.getRandomValues`, `structuredClone`, and the `zod`, `zod/mini`,
+  `crypto.getRandomValues`, `crypto.subtle.digest` (SHA-256 only),
+  `structuredClone`, and the `zod`, `zod/mini`,
   `stdlib`, and `swarm-sdk` imports.
 - **`structuredClone`:** clones primitives, objects and class instances (as plain
   objects), sparse arrays, boxed primitives, dates, regular expressions, maps,
@@ -668,8 +669,12 @@ access except the host calls below. These are the differences from `native`:
   larger request fails before it is sent. A response exposes
   `status`, `ok`, `headers`, `text()`, and `json()`. Streams, `Blob`,
   `FormData`, `arrayBuffer()`, and `AbortSignal` are not supported.
+- **`crypto.subtle.digest`:** SHA-256 only, returning an `ArrayBuffer`.
+  Accepts an `ArrayBuffer`, typed array or `DataView` of up to 16 MiB,
+  sharing the 64 MiB in-flight binary budget with fetch. Other algorithms
+  and WebCrypto operations (including keys and signing) are not supported.
 - **Not available:** `ctx.stdlib.glob`, `ctx.stdlib.grep`, `process`, `Bun`,
-  `Buffer`, `crypto.subtle`, `Intl` (so `toLocaleString(locale, options)`
+  `Buffer`, other `crypto.subtle` operations, `Intl` (so `toLocaleString(locale, options)`
   ignores its arguments), `AbortController`, and `AbortSignal`.
   The typecheck accepts some of them, so `script-upsert`,
   script API creation, and app writes return a `warnings` list when the source
