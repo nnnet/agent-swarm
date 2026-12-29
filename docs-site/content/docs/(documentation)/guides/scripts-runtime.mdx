@@ -653,7 +653,8 @@ access except the host calls below. These are the differences from `native`:
   `ctx.logger`, `console`, `fetch`, `Headers`, `Response`, `setTimeout`,
   `clearTimeout`, `setInterval`, `clearInterval`, `URL`, `URLSearchParams`,
   `TextEncoder`, `TextDecoder` (UTF-8 only), `atob`, `btoa`, `crypto.randomUUID`,
-  `crypto.getRandomValues`, `structuredClone`, and the `zod`, `zod/mini`,
+  `crypto.getRandomValues`, limited `Intl` formatting (below),
+  `structuredClone`, and the `zod`, `zod/mini`,
   `stdlib`, and `swarm-sdk` imports.
 - **`structuredClone`:** clones primitives, objects and class instances (as plain
   objects), sparse arrays, boxed primitives, dates, regular expressions, maps,
@@ -668,9 +669,16 @@ access except the host calls below. These are the differences from `native`:
   larger request fails before it is sent. A response exposes
   `status`, `ok`, `headers`, `text()`, and `json()`. Streams, `Blob`,
   `FormData`, `arrayBuffer()`, and `AbortSignal` are not supported.
+- **`Intl` formatting:** `NumberFormat.format` accepts finite numbers and
+  supports `useGrouping`, `minimumFractionDigits` and `maximumFractionDigits`.
+  `DateTimeFormat.format` and `formatToParts` accept a valid Date or finite
+  timestamp, with `timeZone`, `year`, `month`, `day`, `hour`, `minute`,
+  `second`, `hourCycle` and `timeZoneName`. Both accept a single locale
+  string (or the default locale). Options are checked on formatting; unsupported
+  options and inputs fail. Requests and results are bounded to 4,096 JSON characters.
 - **Not available:** `ctx.stdlib.glob`, `ctx.stdlib.grep`, `process`, `Bun`,
-  `Buffer`, `crypto.subtle`, `Intl` (so `toLocaleString(locale, options)`
-  ignores its arguments), `AbortController`, and `AbortSignal`.
+  `Buffer`, `crypto.subtle`, other `Intl` APIs, `AbortController` and
+  `AbortSignal`. `toLocaleString(locale, options)` still ignores its arguments.
   The typecheck accepts some of them, so `script-upsert`,
   script API creation, and app writes return a `warnings` list when the source
   uses one. The same list flags a literal `fetch`, `ctx.stdlib.fetch`, or

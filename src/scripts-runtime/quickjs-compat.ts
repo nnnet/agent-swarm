@@ -46,7 +46,6 @@ const UNSUPPORTED_GLOBALS = new Set([
   "EventTarget",
   "File",
   "FormData",
-  "Intl",
   "ReadableStream",
   "Request",
   "TransformStream",
@@ -405,6 +404,9 @@ export function checkQuickJSCompat(
           node,
         );
       }
+      if (owner === "Intl" && member !== "NumberFormat" && member !== "DateTimeFormat") {
+        add("unsupportedGlobal", `Intl.${member} is not available under quickjs`, node);
+      }
       if (member === "subtle" && owner === "crypto") {
         add("cryptoSubtle", "crypto.subtle is not available under quickjs", node);
       }
@@ -468,7 +470,7 @@ export function checkQuickJSCompat(
         if (LOCALE_METHODS.has(method) && node.arguments.length > 0) {
           add(
             "localeFormat",
-            `${method}(locale, options) ignores its arguments under quickjs (no Intl)`,
+            `${method}(locale, options) ignores its arguments under quickjs (limited Intl formatting only)`,
             node,
           );
         }

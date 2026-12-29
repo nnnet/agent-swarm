@@ -70,6 +70,19 @@ describe("checkQuickJSCompat", () => {
     });
   }
 
+  test("Intl permits the two formatter constructors, warns on other APIs", () => {
+    expect(
+      checkQuickJSCompat(wrap('return new Intl.NumberFormat("en-US").format(1);')).compatible,
+    ).toBe(true);
+    expect(
+      checkQuickJSCompat(wrap('return new globalThis.Intl.DateTimeFormat("en-GB").format(0);'))
+        .compatible,
+    ).toBe(true);
+    expect(
+      checkQuickJSCompat(wrap('return new Intl.Collator("en-US");')).findings.map((f) => f.rule),
+    ).toContain("unsupportedGlobal");
+  });
+
   test("workspaceRw: flags the fsMode, not the source", () => {
     const source = wrap("return 'workspace-rw';");
     expect(checkQuickJSCompat(source, { fsMode: "workspace-rw" }).findings).toEqual([

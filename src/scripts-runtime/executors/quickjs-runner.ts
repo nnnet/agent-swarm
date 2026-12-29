@@ -331,6 +331,67 @@ function redactedFor(config: SwarmConfig, hostId: unknown): RedactedValue<unknow
   return value;
 }
 
+// These closed operations cover formatting used by seeded reports, not the
+// complete Intl surface. Bound the raw request before parsing, and the reply.
+const MAX_INTL_JSON_CHARS = 4_096;
+const NUMBER_FORMAT_OPTIONS = new Set([
+  "useGrouping",
+  "minimumFractionDigits",
+  "maximumFractionDigits",
+]);
+const DATE_FORMAT_OPTIONS = new Set([
+  "timeZone",
+  "year",
+  "month",
+  "day",
+  "hour",
+  "minute",
+  "second",
+  "hourCycle",
+  "timeZoneName",
+]);
+
+function formatIntl(op: string, value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("quickjs Intl requires an object");
+  }
+  const input = value as { locales?: unknown; options?: unknown; value?: unknown };
+  if (input.locales !== undefined && typeof input.locales !== "string") {
+    throw new TypeError("quickjs Intl requires a locale string");
+  }
+  if (typeof input.value !== "number" || !Number.isFinite(input.value)) {
+    throw new TypeError("quickjs Intl requires a finite number");
+  }
+  const options = input.options === undefined ? {} : input.options;
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("quickjs Intl requires an options object");
+  }
+  const numeric = op === "intl.number";
+  const allowed = numeric ? NUMBER_FORMAT_OPTIONS : DATE_FORMAT_OPTIONS;
+  for (const [key, entry] of Object.entries(options)) {
+    if (!allowed.has(key) || !["string", "number", "boolean"].includes(typeof entry)) {
+      throw new TypeError("Unsupported quickjs Intl option");
+    }
+  }
+  let result: string | Intl.DateTimeFormatPart[];
+  if (numeric) {
+    result = new Intl.NumberFormat(input.locales, options as Intl.NumberFormatOptions).format(
+      input.value,
+    );
+  } else {
+    const formatter = new Intl.DateTimeFormat(input.locales, options as Intl.DateTimeFormatOptions);
+    result =
+      op === "intl.date.parts"
+        ? formatter.formatToParts(input.value)
+        : formatter.format(input.value);
+  }
+  // Host ICU results are plain data; no formatter or host handles escape.
+  if (JSON.stringify(result).length > MAX_INTL_JSON_CHARS) {
+    throw new RangeError("quickjs Intl result exceeds the formatting limit");
+  }
+  return result;
+}
+
 /** Runs a sync host call that the sandbox requested. */
 function dispatchSync(config: SwarmConfig, op: string, value: unknown): unknown {
   switch (op) {
@@ -353,6 +414,10 @@ function dispatchSync(config: SwarmConfig, op: string, value: unknown): unknown 
       }
       return Array.from(crypto.getRandomValues(new Uint8Array(value as number)));
     }
+    case "intl.number":
+    case "intl.date":
+    case "intl.date.parts":
+      return formatIntl(op, value);
     case "table":
       return table(value as Array<Record<string, unknown>>);
     default:
@@ -687,11 +752,12 @@ async function evaluateJob(
   define("__host_sync", (opHandle, valueHandle) => {
     let envelope: unknown;
     try {
-      const value = dispatchSync(
-        config,
-        ctx.getString(opHandle),
-        JSON.parse(ctx.getString(valueHandle)),
-      );
+      const op = ctx.getString(opHandle);
+      const json = ctx.getString(valueHandle);
+      if (op.startsWith("intl.") && json.length > MAX_INTL_JSON_CHARS) {
+        throw new RangeError("quickjs Intl request exceeds the formatting limit");
+      }
+      const value = dispatchSync(config, op, JSON.parse(json));
       envelope = { value: value === undefined ? null : value };
     } catch (error) {
       envelope = { error: errorPayload(error) };

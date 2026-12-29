@@ -26,6 +26,69 @@ export const scriptInlineRun: Scenario = {
   order: 400,
   async run(ctx) {
     const agentId = await registerAgent(ctx, "inline");
+    // Compare the QuickJS report-formatting subset against the native ICU
+    // implementation, including a timezone's winter and summer offsets.
+    const options = {
+      timeZone: "Europe/Madrid",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "short",
+    } as const;
+    const winter = Date.UTC(2026, 0, 1, 12);
+    const summer = Date.UTC(2026, 6, 1, 12);
+    const nativeDate = new Intl.DateTimeFormat("en-GB", options);
+    const formatRun = await runScript(ctx, agentId, {
+      executor: "quickjs",
+      intent: `e2e quickjs Intl ${ctx.nonce}`,
+      source: `export default async function () {
+  const num = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2 });
+  const date = new globalThis.Intl.DateTimeFormat("en-GB", ${JSON.stringify(options)});
+  const error = fn => {
+    try { fn(); return "accepted"; } catch(e) { return e.name; }
+  };
+  return {
+    number: num.format(123456.7),
+    german: new Intl.NumberFormat("de-DE", {
+      useGrouping: false, maximumFractionDigits: 1
+    }).format(12345.67),
+    date: date.format(${winter}),
+    winter: date.formatToParts(new Date(${winter})),
+    summer: date.formatToParts(new Date(${summer})),
+    unsupported: error(() => new Intl.NumberFormat("en-US", { style: "currency" }).format(1)),
+    invalid: error(() => num.format("1")),
+    invalidDate: error(() => date.format(new Date(NaN))),
+    invalidZone: error(() => new Intl.DateTimeFormat("en-US", { timeZone: "invalid" }).format(0)),
+    oversized: error(() => new Intl.DateTimeFormat("a".repeat(4097)).format(0)),
+    collator: typeof Intl.Collator,
+    invalidBridge: JSON.parse((globalThis as any).__host_sync("intl.number",
+      JSON.stringify({ value: "invalid" }))).error?.name,
+  };
+}`,
+    });
+    expectRunOk(formatRun, "QuickJS Intl");
+    const formatted = asRecord(formatRun.result);
+    expect(
+      formatted.number === "123,456.70" &&
+        formatted.german === "12345,7" &&
+        formatted.date === nativeDate.format(winter) &&
+        JSON.stringify(formatted.winter) === JSON.stringify(nativeDate.formatToParts(winter)) &&
+        JSON.stringify(formatted.summer) === JSON.stringify(nativeDate.formatToParts(summer)),
+      "QuickJS Intl formatting differed from native ICU",
+    );
+    expect(
+      formatted.unsupported === "TypeError" &&
+        formatted.invalid === "TypeError" &&
+        formatted.invalidDate === "TypeError" &&
+        formatted.invalidZone === "RangeError" &&
+        formatted.oversized === "RangeError" &&
+        formatted.collator === "undefined" &&
+        formatted.invalidBridge === "TypeError",
+      "QuickJS Intl accepted unsupported or invalid input",
+    );
     const memoryContent = `Memory alias regression ${ctx.nonce}`;
     const memoryId = await withMcp(ctx, agentId, async (connection) => {
       const stored = structured(

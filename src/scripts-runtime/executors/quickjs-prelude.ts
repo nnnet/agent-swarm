@@ -114,6 +114,33 @@ const randomUUID = () => {
 };
 const crypto = Object.freeze({ getRandomValues, randomUUID });
 
+// ── Intl: a small synchronous formatting surface, backed by host ICU ──
+const intlFormat = (op, locales, options, value) => {
+  if (locales !== undefined && typeof locales !== "string") {
+    throw new TypeError("quickjs Intl requires a locale string");
+  }
+  if (options !== undefined && (options === null || typeof options !== "object" || Array.isArray(options))) {
+    throw new TypeError("quickjs Intl requires an options object");
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new TypeError("quickjs Intl requires a finite number or valid Date");
+  }
+  return hostSync(op, { locales, options, value });
+};
+class NumberFormat {
+  constructor(locales, options) {
+    this.format = value => intlFormat("intl.number", locales, options, value);
+  }
+}
+class DateTimeFormat {
+  constructor(locales, options) {
+    const timestamp = value => value instanceof Date ? value.getTime() : value;
+    this.format = value => intlFormat("intl.date", locales, options, timestamp(value));
+    this.formatToParts = value => intlFormat("intl.date.parts", locales, options, timestamp(value));
+  }
+}
+const Intl = Object.freeze({ NumberFormat, DateTimeFormat });
+
 // ── Redacted ──
 const redactedEntries = new WeakMap();
 const redactedProto = Object.freeze({
@@ -478,6 +505,7 @@ define("clearTimeout", clearTimeout);
 define("setInterval", setInterval);
 define("clearInterval", clearInterval);
 define("crypto", crypto);
+define("Intl", Intl);
 define("fetch", fetch);
 define("Headers", Headers);
 define("Response", Response);
