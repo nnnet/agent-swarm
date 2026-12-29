@@ -1,0 +1,24 @@
+docs-site/content/docs/(documentation)/guides/scripts-runtime.mdx
+  h_e36c3d654edcfe 656-657,672-675,677
+scripts/e2e/scenarios/script-inline-run.ts
+  h_e36c3d654edcfe 29-76
+src/scripts-runtime/executors/quickjs-prelude.ts
+  h_e36c3d654edcfe 4-6,118-135
+src/scripts-runtime/executors/quickjs-runner.ts
+  h_e36c3d654edcfe 19,194,198,201,205,211,253-259,683-688
+src/scripts-runtime/quickjs-compat.ts
+  h_e36c3d654edcfe 409-425
+src/tests/quickjs-compat.test.ts
+  h_e36c3d654edcfe 35-36,73-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "72408196701d2e0b0323b5a70fecb342c80eff24",
+  "prompts": {},
+  "humans": {
+    "h_e36c3d654edcfe": {
+      "author": "nnnet <21066097+nnnet@users.noreply.github.com>"
+    }
+  }
+}
