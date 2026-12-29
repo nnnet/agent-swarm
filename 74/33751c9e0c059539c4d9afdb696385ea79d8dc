@@ -1,0 +1,20 @@
+docs-site/public/openapi.d.ts
+  h_e36c3d654edcfe 19875
+openapi.json
+  h_e36c3d654edcfe 51349
+scripts/e2e/scenarios/core-task-controls.ts
+  h_e36c3d654edcfe 637-638,640,642-644,647,664-667,670,672-673,676-690,692-703,750-751
+src/http/tasks.ts
+  h_e36c3d654edcfe 975,2911-2913,2917,2919-2923
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7433751c9e0c059539c4d9afdb696385ea79d8dc",
+  "prompts": {},
+  "humans": {
+    "h_e36c3d654edcfe": {
+      "author": "nnnet <21066097+nnnet@users.noreply.github.com>"
+    }
+  }
+}
