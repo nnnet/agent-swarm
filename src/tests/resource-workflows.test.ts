@@ -30,6 +30,7 @@ import {
   patchWorkflowFor,
   updateWorkflowFor,
 } from "../be/resources/workflows";
+import { isHumanOnlyConfigKey, validateConfigValue } from "../be/swarm-config-guard";
 import { clearAuditSink, type RbacPrincipal } from "../rbac";
 import type { WorkflowDefinition } from "../types";
 import {
@@ -93,6 +94,68 @@ describe("workflow write authorization", () => {
       });
     }
   }
+
+  test("an owner-controlled pause permits edits but prevents agent re-enabling", async () => {
+    const restoreOwnerControl = saveEnv("WORKFLOW_OWNER_CONTROL_IDS", "RBAC_ENABLED");
+    process.env.RBAC_ENABLED = "true";
+    process.env.RESTRICT_WORKER_WRITES = "false";
+    const protectedWorkflow = await seedWorkflow({ enabled: false });
+    const ordinaryWorkflow = await seedWorkflow({ enabled: false });
+    process.env.WORKFLOW_OWNER_CONTROL_IDS = protectedWorkflow.id;
+    expect(isHumanOnlyConfigKey("WORKFLOW_OWNER_CONTROL_IDS")).toBe(true);
+    expect(validateConfigValue("WORKFLOW_OWNER_CONTROL_IDS", protectedWorkflow.id)).toBeNull();
+    expect(validateConfigValue("WORKFLOW_OWNER_CONTROL_IDS", "not-a-workflow-id")).not.toBeNull();
+    try {
+      for (const source of ["http", "mcp"] as const) {
+        for (const who of ["owner", "lead"] as const) {
+          expect(
+            await outcome(() =>
+              updateWorkflowFor(
+                principals[who],
+                protectedWorkflow.id,
+                { enabled: true },
+                { source },
+              ),
+            ),
+          ).toBe("workflow.write.any");
+        }
+      }
+      expect(
+        await outcome(() =>
+          updateWorkflowFor(
+            principals.userNoGrant,
+            protectedWorkflow.id,
+            { enabled: true },
+            { source: "http" },
+          ),
+        ),
+      ).toBe("workflow.write.any");
+      await updateWorkflowFor(
+        principals.owner,
+        protectedWorkflow.id,
+        { description: "edited" },
+        { source: "mcp" },
+      );
+      expect((await getWorkflow(protectedWorkflow.id))?.enabled).toBe(false);
+      expect((await getWorkflow(protectedWorkflow.id))?.description).toBe("edited");
+      await updateWorkflowFor(
+        principals.owner,
+        ordinaryWorkflow.id,
+        { enabled: true },
+        { source: "mcp" },
+      );
+      expect((await getWorkflow(ordinaryWorkflow.id))?.enabled).toBe(true);
+      await updateWorkflowFor(
+        principals.userGranted,
+        protectedWorkflow.id,
+        { enabled: true },
+        { source: "http" },
+      );
+      expect((await getWorkflow(protectedWorkflow.id))?.enabled).toBe(true);
+    } finally {
+      restoreOwnerControl();
+    }
+  });
 
   test("a user granted only workflow.write.any writes under the restriction", async () => {
     process.env.RESTRICT_WORKER_WRITES = "true";
