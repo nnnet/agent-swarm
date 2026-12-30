@@ -243,7 +243,11 @@ export const RBAC_DEFAULT_ROLE_KEY = "RBAC_DEFAULT_ROLE";
 
 export function normalizeConfigKey(key: string): string {
   const upper = key.toUpperCase();
-  return upper === RBAC_DEFAULT_ROLE_KEY || upper === "WORKFLOW_OWNER_CONTROL_IDS" ? upper : key;
+  return upper === RBAC_DEFAULT_ROLE_KEY ||
+    upper === "WORKFLOW_OWNER_CONTROL_IDS" ||
+    upper === "WORKFLOW_CREATOR_WRITE_IDS"
+    ? upper
+    : key;
 }
 
 export class DefaultRoleConfigError extends Error {}
@@ -253,6 +257,7 @@ const HUMAN_ONLY_CONFIG_KEYS = new Set([
   "WORKFLOW_INPUT_ENV_ALLOWLIST",
   "RESTRICT_WORKER_WRITES",
   "WORKFLOW_OWNER_CONTROL_IDS",
+  "WORKFLOW_CREATOR_WRITE_IDS",
   RBAC_DEFAULT_ROLE_KEY,
   // Names the origin of the code that an admin installs from the marketplace.
   "EXTENSION_REGISTRY_URL",
@@ -600,14 +605,9 @@ function validateWorkflowInputEnvAllowlist(value: unknown): string | null {
   return null;
 }
 
-const VALIDATED_KEYS: Record<string, ConfigValidator> = {
-  [RBAC_DEFAULT_ROLE_KEY]: (value) =>
-    RoleNameSchema.safeParse(value).success
-      ? null
-      : "RBAC_DEFAULT_ROLE must be a lowercase role name of at most 40 characters",
-  ...booleanValidators(["RESTRICT_WORKER_WRITES"]),
-  WORKFLOW_INPUT_ENV_ALLOWLIST: validateWorkflowInputEnvAllowlist,
-  WORKFLOW_OWNER_CONTROL_IDS: (value) =>
+const workflowIdListValidator =
+  (key: string): ConfigValidator =>
+  (value) =>
     typeof value === "string" &&
     value
       .split(",")
@@ -616,8 +616,17 @@ const VALIDATED_KEYS: Record<string, ConfigValidator> = {
           !part.trim() || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(part.trim()),
       )
       ? null
-      : "WORKFLOW_OWNER_CONTROL_IDS must contain comma-separated workflow UUIDs",
+      : `${key} must contain comma-separated workflow UUIDs`;
 
+const VALIDATED_KEYS: Record<string, ConfigValidator> = {
+  [RBAC_DEFAULT_ROLE_KEY]: (value) =>
+    RoleNameSchema.safeParse(value).success
+      ? null
+      : "RBAC_DEFAULT_ROLE must be a lowercase role name of at most 40 characters",
+  ...booleanValidators(["RESTRICT_WORKER_WRITES"]),
+  WORKFLOW_INPUT_ENV_ALLOWLIST: validateWorkflowInputEnvAllowlist,
+  WORKFLOW_OWNER_CONTROL_IDS: workflowIdListValidator("WORKFLOW_OWNER_CONTROL_IDS"),
+  WORKFLOW_CREATOR_WRITE_IDS: workflowIdListValidator("WORKFLOW_CREATOR_WRITE_IDS"),
   [UI_SPEC_SCRIPT_ACTIONS_KEY]: validateScriptActionAllowlist,
   ...booleanValidators(["RUNTIME_POOLS_ENABLED", "DOCKER_HARDENED"]),
   DOCKER_RUNTIME: validateDockerRuntime,
@@ -1054,6 +1063,9 @@ export function validateConfigEntry(entry: {
   if (keyError) return keyError;
   if (isReservedConfigKey(entry.key)) return reservedKeyError(entry.key).message;
   if (isInternalConfigKey(entry.key)) return internalConfigKeyError(entry.key).message;
+  if (entry.key.toUpperCase() === "WORKFLOW_CREATOR_WRITE_IDS" && entry.scope !== "global") {
+    return "WORKFLOW_CREATOR_WRITE_IDS requires global scope";
+  }
   if (entry.key.toUpperCase() === "WORKFLOW_OWNER_CONTROL_IDS" && entry.scope !== "global") {
     return "WORKFLOW_OWNER_CONTROL_IDS requires global scope";
   }

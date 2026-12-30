@@ -116,6 +116,54 @@ export async function createWorkflowFor(
   });
 }
 
+/** Reject writes that would make the existing native run principal invalid.
+ * A protected workflow is still editable by its original creator, and other
+ * agents can propose changes for the creator to publish. */
+function assertWorkflowCreatorWrite(principal: RbacPrincipal, existing: Workflow): void {
+  if (
+    principal.kind === "agent" &&
+    !principal.isLead &&
+    principal.agentId !== existing.createdByAgentId &&
+    (process.env.WORKFLOW_CREATOR_WRITE_IDS ?? "")
+      .split(",")
+      .some((value) => value.trim().toLowerCase() === existing.id.toLowerCase())
+  ) {
+    throw new ResourceForbiddenError(
+      "workflow.write.any",
+      "Workflow publication requires its creator",
+      {
+        toolMessage:
+          "This workflow is creator-controlled. Propose the change to its creator for publication.",
+        restricted: true,
+      },
+    );
+  }
+}
+
+function assertWorkflowOwnerPause(
+  principal: RbacPrincipal,
+  existing: Workflow,
+  enabled?: boolean,
+): void {
+  // A configured owner-controlled workflow may still be edited by its agents,
+  // but an explicitly disabled workflow cannot be re-enabled by agent recovery.
+  // The operator/dashboard keeps the existing enable/disable control.
+  if (
+    !existing.enabled &&
+    enabled === true &&
+    principal.kind !== "operator" &&
+    !(principal.kind === "user" && (!isRbacEnabled() || principal.grant?.grantsAll)) &&
+    (process.env.WORKFLOW_OWNER_CONTROL_IDS ?? "")
+      .split(",")
+      .some((value) => value.trim().toLowerCase() === existing.id.toLowerCase())
+  ) {
+    throw new ResourceForbiddenError("workflow.write.any", "Workflow is paused by its owner", {
+      toolMessage: "Workflow is paused by its owner. Only the owner may enable it.",
+      restricted: true,
+    });
+  }
+}
+
 /** Snapshot the current state and apply a full update in one transaction. */
 export async function updateWorkflowFor(
   principal: RbacPrincipal,
@@ -139,23 +187,8 @@ export async function updateWorkflowFor(
     authorize(writeGates(principal, options.source));
     const existing = await getWorkflow(id);
     if (!existing) throw notFound(id);
-    // A configured owner-controlled workflow may still be edited by its agents,
-    // but an explicitly disabled workflow cannot be re-enabled by agent recovery.
-    // The operator/dashboard keeps the existing enable/disable control.
-    if (
-      !existing.enabled &&
-      updates.enabled === true &&
-      principal.kind !== "operator" &&
-      !(principal.kind === "user" && (!isRbacEnabled() || principal.grant?.grantsAll)) &&
-      (process.env.WORKFLOW_OWNER_CONTROL_IDS ?? "")
-        .split(",")
-        .some((value) => value.trim().toLowerCase() === id.toLowerCase())
-    ) {
-      throw new ResourceForbiddenError("workflow.write.any", "Workflow is paused by its owner", {
-        toolMessage: "Workflow is paused by its owner. Only the owner may enable it.",
-        restricted: true,
-      });
-    }
+    assertWorkflowCreatorWrite(principal, existing);
+    assertWorkflowOwnerPause(principal, existing, updates.enabled);
     const { workflow, version } = await snapshotAndUpdateWorkflowInTx(
       id,
       await lockPackageFields("workflow", existing, updates),
@@ -182,6 +215,8 @@ export async function patchWorkflowFor(
     const gates = enforce(writeGates(principal, source));
     const existing = await getWorkflow(options.id);
     if (!existing) throw notFound(options.id);
+    assertWorkflowCreatorWrite(principal, existing);
+    assertWorkflowOwnerPause(principal, existing, options.updates?.enabled);
 
     const prepared = await prepareWorkflowDefinitionPatch(existing, options);
     if (!prepared.ok) return prepared;

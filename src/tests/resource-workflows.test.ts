@@ -105,6 +105,20 @@ describe("workflow write authorization", () => {
     expect(isHumanOnlyConfigKey("WORKFLOW_OWNER_CONTROL_IDS")).toBe(true);
     expect(validateConfigValue("WORKFLOW_OWNER_CONTROL_IDS", protectedWorkflow.id)).toBeNull();
     expect(validateConfigValue("WORKFLOW_OWNER_CONTROL_IDS", "not-a-workflow-id")).not.toBeNull();
+    expect(
+      await outcome(() =>
+        patchWorkflowFor(
+          principals.owner,
+          {
+            id: protectedWorkflow.id,
+            patch: { update: [{ nodeId: "a", node: { label: "attempt" } }] },
+            updates: { enabled: true },
+          },
+          { source: "mcp" },
+        ),
+      ),
+    ).toBe("workflow.write.any");
+
     try {
       for (const source of ["http", "mcp"] as const) {
         for (const who of ["owner", "lead"] as const) {
@@ -154,6 +168,64 @@ describe("workflow write authorization", () => {
       expect((await getWorkflow(protectedWorkflow.id))?.enabled).toBe(true);
     } finally {
       restoreOwnerControl();
+    }
+  });
+
+  test("creator-controlled workflow stays executable after agent collaboration", async () => {
+    const restoreCreatorControl = saveEnv("WORKFLOW_CREATOR_WRITE_IDS");
+    process.env.RESTRICT_WORKER_WRITES = "false";
+    const creator = principals.owner;
+    if (creator.kind !== "agent") throw new Error("expected agent");
+    const protectedWorkflow = await seedWorkflow({ createdByAgentId: creator.agentId });
+    const ordinaryWorkflow = await seedWorkflow({ createdByAgentId: creator.agentId });
+    process.env.WORKFLOW_CREATOR_WRITE_IDS = protectedWorkflow.id;
+    try {
+      expect(isHumanOnlyConfigKey("WORKFLOW_CREATOR_WRITE_IDS")).toBe(true);
+      expect(validateConfigValue("WORKFLOW_CREATOR_WRITE_IDS", protectedWorkflow.id)).toBeNull();
+      for (const source of ["http", "mcp"] as const) {
+        expect(
+          await outcome(() =>
+            updateWorkflowFor(
+              principals.other,
+              protectedWorkflow.id,
+              { description: "invalid" },
+              { source },
+            ),
+          ),
+        ).toBe("workflow.write.any");
+        expect(
+          await outcome(() =>
+            patchWorkflowFor(
+              principals.other,
+              {
+                id: protectedWorkflow.id,
+                patch: { update: [{ nodeId: "a", node: { label: "invalid" } }] },
+              },
+              { source },
+            ),
+          ),
+        ).toBe("workflow.write.any");
+      }
+      expect((await getWorkflow(protectedWorkflow.id))?.description).not.toBe("invalid");
+      await patchWorkflowFor(
+        creator,
+        {
+          id: protectedWorkflow.id,
+          patch: { update: [{ nodeId: "a", node: { label: "published" } }] },
+          snapshotAgentId: creator.agentId,
+        },
+        { source: "mcp" },
+      );
+      expect((await getWorkflow(protectedWorkflow.id))?.updatedByAgentId).toBe(creator.agentId);
+      await updateWorkflowFor(
+        principals.other,
+        ordinaryWorkflow.id,
+        { description: "allowed" },
+        { source: "mcp" },
+      );
+      expect((await getWorkflow(ordinaryWorkflow.id))?.description).toBe("allowed");
+    } finally {
+      restoreCreatorControl();
     }
   });
 
