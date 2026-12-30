@@ -1,0 +1,18 @@
+src/be/resources/workflows.ts
+  h_e36c3d654edcfe 119-166,190-191,218-219
+src/be/swarm-config-guard.ts
+  h_e36c3d654edcfe 246-250,260,608-610,619,621-629,1066-1068
+src/tests/resource-workflows.test.ts
+  h_e36c3d654edcfe 108-121,174-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0dcf67bba209ae680c66ebc04bf0f6e37941906b",
+  "prompts": {},
+  "humans": {
+    "h_e36c3d654edcfe": {
+      "author": "nnnet <21066097+nnnet@users.noreply.github.com>"
+    }
+  }
+}
